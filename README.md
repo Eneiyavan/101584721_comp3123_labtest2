@@ -3,7 +3,7 @@
 - **Course:** COMP 3123 – Full Stack Development I
 - **Assignment:** Lab Test 2 (Week 13)
 - **Student ID:** 101584721
-- **Live demo:** https://YOUR-APP-NAME.vercel.app
+- **Live demo:** https://101584721-comp3123-labtest2.vercel.app/
 - **GitHub:** https://github.com/eneiyavan/101584721_comp3123_labtest2
  
 ## Project Description
