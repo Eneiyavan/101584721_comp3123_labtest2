@@ -30,23 +30,36 @@ export default function Forecast({ data, units }) {
   const deg = units === "metric" ? "°C" : "°F";
   const days = groupByDay(data.list, tz).slice(0, 5);
 
-  const hourly = data.list.slice(0, 8).map((item) => ({
-    time: new Date((item.dt + tz) * 1000).toLocaleTimeString("en-US", {
-      timeZone: "UTC",
-      hour: "numeric",
-    }),
-    temp: Math.round(item.main.temp),
-    icon: item.weather[0].icon,
-    desc: item.weather[0].description,
-  }));
+  // 16 slots x 3 hours = 48 hours (scrollable)
+  const hourly = data.list.slice(0, 16).map((item) => {
+    const local = new Date((item.dt + tz) * 1000);
+    return {
+      time: local.toLocaleTimeString("en-US", {
+        timeZone: "UTC",
+        hour: "numeric",
+      }),
+      // show the weekday on midnight slots so the day change is clear
+      dayMark:
+        local.getUTCHours() === 0
+          ? local.toLocaleDateString("en-US", {
+              weekday: "short",
+              timeZone: "UTC",
+            })
+          : "",
+      temp: Math.round(item.main.temp),
+      icon: item.weather[0].icon,
+      desc: item.weather[0].description,
+    };
+  });
 
   return (
     <>
       <section className="card">
-        <h3>Next 24 hours</h3>
+        <h3>Next 48 hours</h3>
         <div className="hourly">
           {hourly.map((h, i) => (
             <div className="hour" key={i}>
+              <span className="muted">{h.dayMark || "\u00A0"}</span>
               <span className="muted">{h.time}</span>
               <img
                 src={`https://openweathermap.org/img/wn/${h.icon}.png`}
