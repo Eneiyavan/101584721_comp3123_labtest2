@@ -1,122 +1,116 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useRef, useState } from "react";
+import { Subject, forkJoin, from, of } from "rxjs";
+import { catchError, debounceTime, switchMap, tap } from "rxjs/operators";
+import { fetchCurrent, fetchForecast } from "./api";
+import SearchBar from "./components/SearchBar";
+import CurrentWeather from "./components/CurrentWeather";
+import Forecast from "./components/Forecast";
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+function themeFor(weather) {
+  if (!weather) return "clear";
+  const main = weather.weather[0].main.toLowerCase();
+  const night = weather.weather[0].icon.endsWith("n");
+  if (night && ["clear", "clouds"].includes(main)) return "night";
+  if (["rain", "drizzle"].includes(main)) return "rain";
+  if (main === "thunderstorm") return "storm";
+  if (main === "snow") return "snow";
+  if (main === "clouds") return "clouds";
+  if (["mist", "fog", "haze", "smoke", "dust"].includes(main)) return "mist";
+  return "clear";
 }
 
-export default App
+export default function App() {
+  const [units, setUnits] = useState("metric");
+  const [current, setCurrent] = useState(null);
+  const [forecast, setForecast] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const query$ = useRef(new Subject());
+  const lastCity = useRef("Toronto");
+
+  // RxJS pipeline: debounce -> cancel stale requests (switchMap) -> fetch both endpoints
+  useEffect(() => {
+    const sub = query$.current
+      .pipe(
+        debounceTime(300),
+        tap(() => {
+          setLoading(true);
+          setError("");
+        }),
+        switchMap(({ city, units }) =>
+          forkJoin([
+            from(fetchCurrent(city, units)),
+            from(fetchForecast(city, units)),
+          ]).pipe(
+            catchError((err) =>
+              of({
+                error:
+                  err?.response?.status === 404
+                    ? `City "${city}" not found.`
+                    : "Could not load weather. Check your API key or connection.",
+              })
+            )
+          )
+        )
+      )
+      .subscribe((res) => {
+        if (res.error) {
+          setError(res.error);
+        } else {
+          setCurrent(res[0]);
+          setForecast(res[1]);
+          lastCity.current = res[0].name;
+        }
+        setLoading(false);
+      });
+
+    query$.current.next({ city: "Toronto", units: "metric" });
+    return () => sub.unsubscribe();
+  }, []);
+
+  const handleSearch = (city) => query$.current.next({ city, units });
+
+  const handleUnits = (u) => {
+    setUnits(u);
+    query$.current.next({ city: lastCity.current, units: u });
+  };
+
+  return (
+    <div className={`app theme-${themeFor(current)}`}>
+      <main className="container">
+        <header className="top">
+          <h1>
+            Weather <strong>Forecast</strong>
+          </h1>
+          <div className="toggle">
+            <button
+              className={units === "metric" ? "active" : ""}
+              onClick={() => handleUnits("metric")}
+            >
+              °C
+            </button>
+            <button
+              className={units === "imperial" ? "active" : ""}
+              onClick={() => handleUnits("imperial")}
+            >
+              °F
+            </button>
+          </div>
+        </header>
+
+        <SearchBar onSearch={handleSearch} />
+
+        {error && <p className="error">{error}</p>}
+        {loading && <p className="loading">Loading…</p>}
+
+        {current && forecast && !loading && (
+          <>
+            <CurrentWeather data={current} units={units} />
+            <Forecast data={forecast} units={units} />
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
